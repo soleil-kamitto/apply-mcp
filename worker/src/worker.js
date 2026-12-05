@@ -1,0 +1,93 @@
+import { assertDate } from "./dates.js";
+import * as g from "./google.js";
+import { saveOpportunity } from "./opportunity.js";
+
+const PROTOCOL = "2025-03-26";
+const str = (description) => ({ type: "string", description });
+const acct = str("Cuenta: Alice o Bob (por defecto la primera).");
+
+const TOOLS = [
+  {
+    name: "save_opportunity",
+    description: "Guarda una oportunidad: crea el evento en APPLY un día antes de la fecha límite real y una tarea de todo el día para cada persona (Alice y Bob). No duplica.",
+    inputSchema: { type: "object", required: ["name", "deadline"], properties: { name: str("Nombre corto de la oportunidad"), deadline: str("Fecha límite real, YYYY-MM-DD"), url: str("Enlace"), details: str("Notas") } },
+  },
+  { name: "list_tasks", description: "Lista las tareas de una cuenta.", inputSchema: { type: "object", properties: { account: acct, show_completed: { type: "boolean" } } } },
+  { name: "create_task", description: "Crea una tarea de todo el día en la lista de una cuenta.", inputSchema: { type: "object", required: ["title", "date"], properties: { account: acct, title: str("Título"), date: str("YYYY-MM-DD"), notes: str("Notas") } } },
+  { name: "complete_task", description: "Marca una tarea como completada.", inputSchema: { type: "object", required: ["task_id"], properties: { account: acct, task_id: str("Id de la tarea") } } },
+  { name: "delete_task", description: "Borra una tarea.", inputSchema: { type: "object", required: ["task_id"], properties: { account: acct, task_id: str("Id de la tarea") } } },
+  { name: "create_calendar_event", description: "Crea un evento de todo el día en el calendario APPLY (o en otro).", inputSchema: { type: "object", required: ["title", "date"], properties: { title: str("Título"), date: str("YYYY-MM-DD"), description: str("Descripción"), calendar_id: str("Por defecto APPLY") } } },
+];
+
+export function getConfig(env) {
+  const cfg = JSON.parse(env.CONFIG);
+  if (!Array.isArray(cfg.accounts) || !cfg.accounts.length) throw new Error("CONFIG sin cuentas.");
+  return cfg;
+}
+
+export async function callTool(env, name, a = {}, api = g) {
+  const cfg = getConfig(env);
+  const account = a.account ?? cfg.accounts[0];
+  if (!cfg.accounts.includes(account)) throw new Error(`Cuenta desconocida "${account}". Usa: ${cfg.accounts.join(", ")}.`);
+  const list = cfg.taskListId ?? "@default";
+  switch (name) {
+    case "save_opportunity": return saveOpportunity(env, cfg, a, api);
+    case "list_tasks": return api.listTasks(env, account, list, Boolean(a.show_completed));
+    case "create_task": return api.createTask(env, { account, title: a.title, date: assertDate(a.date), notes: a.notes, list });
+    case "complete_task": return api.completeTask(env, account, a.task_id, list);
+    case "delete_task": return api.deleteTask(env, account, a.task_id, list);
+    case "create_calendar_event":
+      return api.createAllDayEvent(env, { account: cfg.accounts[0], calendarId: a.calendar_id ?? cfg.applyCalendarId, title: a.title, date: assertDate(a.date), description: a.description });
+    default: throw new Error(`Herramienta desconocida: ${name}`);
+  }
+}
+
+export async function rpc(env, msg, api = g) {
+  const { id, method, params } = msg;
+  const ok = (result) => ({ jsonrpc: "2.0", id, result });
+  const fail = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  switch (method) {
+    case "initialize":
+      return ok({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "apply-mcp", version: "0.1.0" } });
+    case "ping": return ok({});
+    case "tools/list": return ok({ tools: TOOLS });
+    case "tools/call":
+      try {
+        const out = await callTool(env, params?.name, params?.arguments ?? {}, api);
+        return ok({ content: [{ type: "text", text: JSON.stringify(out, null, 2) }] });
+      } catch (e) {
+        return ok({ isError: true, content: [{ type: "text", text: String(e?.message ?? e) }] });
+      }
+    default:
+      return id === undefined ? null : fail(-32601, `Método no soportado: ${method}`);
+  }
+}
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const parts = url.pathname.split("/").filter(Boolean);
+    const secret = env.URL_SECRET;
+    if (!secret || secret.length < 24 || parts[0] !== "mcp" || !safeEqual(parts[1] ?? "", secret)) {
+      return new Response("Not found", { status: 404 });
+    }
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+    let body;
+    try { body = await request.json(); } catch { return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "JSON inválido" } }, { status: 400 }); }
+    const batch = Array.isArray(body);
+    const replies = [];
+    for (const m of batch ? body : [body]) {
+      const r = await rpc(env, m);
+      if (r) replies.push(r);
+    }
+    if (!replies.length) return new Response(null, { status: 202 });
+    return Response.json(batch ? replies : replies[0]);
+  },
+};
