@@ -1,4 +1,4 @@
-import { addDays, assertDate, scheduleDate, todayLima } from "./dates.js";
+import { addDays, assertDate, scheduleDate, todayIn } from "./dates.js";
 import { eventDescription, parseDeadline, taskNotes } from "./notes.js";
 import * as g from "./google.js";
 
@@ -10,7 +10,7 @@ const RECENT_DAYS = 60;
  */
 export async function saveOpportunity(env, cfg, input, api = g, now = new Date()) {
   assertDate(input.deadline);
-  const today = todayLima(now);
+  const today = todayIn(cfg.timezone, now);
   const day = scheduleDate(input.deadline, today);
   const list = cfg.taskListId ?? "@default";
   const accounts = cfg.accounts;

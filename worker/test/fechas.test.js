@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scheduleDate, todayLima } from "../src/dates.js";
+import { scheduleDate, todayLima, todayIn } from "../src/dates.js";
 import { parseDeadline } from "../src/notes.js";
 import { saveOpportunity } from "../src/opportunity.js";
 import { rolloverPending } from "../src/rollover.js";
@@ -161,4 +161,11 @@ test("rollover: dry_run no cambia nada", async () => {
   assert.equal(r.moved.length, 2);
   assert.deepEqual(api.st.log, []);
   assert.equal(api.st.tasks.Alice[0].due, "2026-12-06");
+});
+
+test("zona horaria configurable: el mismo instante cae en otro día según la zona", () => {
+  const instante = new Date("2026-12-07T03:00:00Z");
+  assert.equal(todayIn("America/Lima", instante), "2026-12-06");
+  assert.equal(todayIn("Europe/Madrid", instante), "2026-12-07");
+  assert.equal(todayIn(undefined, instante), "2026-12-06");
 });

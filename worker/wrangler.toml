@@ -5,4 +5,4 @@ compatibility_date = "2026-11-01"
 [vars]
 # Edit this: your shared calendar id (Calendar settings > Integrate calendar > Calendar ID)
 # and the names of the people who each get a task.
-CONFIG = '{"applyCalendarId":"primary","taskListId":"@default","accounts":["Alice","Bob"],"reminderDaysBefore":1}'
+CONFIG = '{"applyCalendarId":"primary","taskListId":"@default","accounts":["Alice","Bob"],"timezone":"America/Lima"}'

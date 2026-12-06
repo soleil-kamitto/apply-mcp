@@ -8,6 +8,8 @@ Servidor MCP que conecta **Google Calendar** y **Google Tasks** con Claude para 
 
 Le escribes a Claude "guarda esta oportunidad" con el enlace de una beca, una convocatoria o un hackathon. Claude lee la fecha límite y el servidor deja listo el evento en tu calendario y una tarea marcable en Google Tasks para cada persona. Cada semana, lo que sigue pendiente se mueve solo al próximo domingo. Todo funciona desde la app del celular y con tu computadora apagada.
 
+Sirve para becas, convocatorias, hackathones, grants, residencias, postulaciones en equipo y entregas compartidas. También funciona con una sola persona.
+
 ## Por qué existe
 
 El conector oficial de Google Calendar solo maneja eventos, y las tareas de Google Tasks son privadas de cada cuenta. Si dos personas postulan juntas, ninguna ve las tareas de la otra. Este proyecto hace que cada persona autorice su propia cuenta de Google y crea la tarea correcta en la cuenta correcta, mientras el calendario compartido muestra las fechas a todos.
@@ -33,7 +35,7 @@ Cloudflare Worker  ----->  Google Calendar (calendario compartido)
 
 ## Qué fecha le pone a cada tarea
 
-La fecha se calcula con la hora de Lima. Sea D la fecha límite real y S el domingo más próximo, que es hoy si hoy es domingo. El evento y las tareas van en el menor entre S y el día anterior a D. Si el resultado queda antes de hoy, por ejemplo porque el cierre es hoy o mañana, se usa hoy. Nunca se usa una fecha pasada.
+La fecha se calcula con la zona horaria que configures, y por defecto es la de Lima. Sea D la fecha límite real y S el domingo más próximo, que es hoy si hoy es domingo. El evento y las tareas van en el menor entre S y el día anterior a D. Si el resultado queda antes de hoy, por ejemplo porque el cierre es hoy o mañana, se usa hoy. Nunca se usa una fecha pasada.
 
 | Hoy | Cierre real | Fecha que se usa |
 | --- | --- | --- |
@@ -43,6 +45,48 @@ La fecha se calcula con la hora de Lima. Sea D la fecha límite real y S el domi
 | lunes 7 dic 2026 | jueves 10 dic | miércoles 9 dic |
 
 Cada tarea y cada evento guardan una línea `Fecha límite real: AAAA-MM-DD` junto con el enlace de la oportunidad. Con esa línea, `rollover_pending` sabe cuándo dejar de mover las tareas.
+
+## Ejemplo de uso
+
+Tú le escribes a Claude.
+
+```
+Guarda esta oportunidad https://ejemplo.org/beca-2027
+```
+
+Claude lee la página y llama a `save_opportunity`. La respuesta del servidor se ve así.
+
+```json
+{
+  "today": "2026-12-05",
+  "scheduledDate": "2026-12-06",
+  "realDeadline": "2027-01-20",
+  "event": { "title": "Deadline: Beca Ejemplo 2027", "date": "2026-12-06", "status": "creado" },
+  "tasks": [
+    { "account": "Alice", "title": "Alice: ya postuló a Beca Ejemplo 2027", "due": "2026-12-06", "status": "creada" },
+    { "account": "Bob", "status": "pendiente", "message": "Falta autorizar la cuenta." }
+  ]
+}
+```
+
+Si vuelves a guardar la misma oportunidad, el servidor responde `ya existía` y no duplica nada. Si una cuenta aún no está autorizada, queda como `pendiente` y las demás siguen su camino.
+
+Cada domingo, `rollover_pending` mueve lo que sigue sin completar.
+
+```json
+{
+  "today": "2026-12-06",
+  "dryRun": false,
+  "moved": [{ "name": "Beca Ejemplo 2027", "account": "Alice", "from": "2026-12-06", "to": "2026-12-13" }],
+  "events": [{ "name": "Beca Ejemplo 2027", "from": "2026-12-06", "to": "2026-12-13", "status": "movido" }],
+  "vencidas": [],
+  "completadas": [],
+  "sinCambios": [],
+  "errores": []
+}
+```
+
+Con `dry_run` en `true` devuelve lo mismo pero sin cambiar nada, para que lo pruebes primero.
 
 ## Herramientas
 
@@ -68,6 +112,10 @@ Los parámetros de `save_opportunity` son `name`, `deadline` (AAAA-MM-DD), `url`
 Todo lo demás es gratis y no necesitas tarjeta de crédito.
 
 ## Instalación
+
+### Probarlo solo con tu cuenta
+
+Si quieres probarlo antes de sumar a otra persona, deja una sola cuenta en `accounts`, por ejemplo `["Alice"]`, y salta lo del modo manual y la clave `REFRESH_TOKEN_BOB`. Todo lo demás es igual. Después puedes agregar más personas cuando quieras.
 
 ### 1. Crea la app en Google Cloud
 
@@ -138,8 +186,23 @@ La configuración vive en la variable `CONFIG` de `wrangler.toml`.
 | `applyCalendarId` | Id del calendario compartido donde van los eventos. |
 | `accounts` | Nombres de las personas, igual que en `--account`. La primera es la dueña de los eventos. |
 | `taskListId` | Lista de Google Tasks a usar. Por defecto `@default`. |
+| `timezone` | Zona horaria para calcular "hoy" y el domingo, por ejemplo `America/Lima` o `Europe/Madrid`. Por defecto `America/Lima`. |
 
 ## Seguridad
+
+### Permisos de Google
+
+La app pide solo tres permisos.
+
+| Permiso | Para qué se usa |
+| --- | --- |
+| `auth/tasks` | Crear, leer, mover, completar y borrar tareas en Google Tasks. |
+| `auth/calendar.events` | Crear y mover los eventos del calendario compartido. |
+| `auth/calendar.readonly` | Buscar el evento de una oportunidad para no duplicarlo. |
+
+No pide acceso a tu correo, a tus archivos ni a tus contactos.
+
+### La dirección secreta y los permisos guardados
 
 La protección del conector es la ruta secreta de la dirección. Cualquiera que la tenga puede crear y borrar tareas y eventos en las cuentas autorizadas, así que trátala como una contraseña. Si se filtra, cambia `URL_SECRET` y actualiza la dirección en Claude.
 

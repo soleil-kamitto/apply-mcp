@@ -1,4 +1,4 @@
-import { addDays, scheduleDate, todayLima } from "./dates.js";
+import { addDays, scheduleDate, todayIn } from "./dates.js";
 import { parseDeadline } from "./notes.js";
 import * as g from "./google.js";
 
@@ -9,7 +9,7 @@ const RECENT_DAYS = 60;
  * a su fecha. No toca las vencidas ni las completadas, y no duplica nada porque actualiza las mismas tareas.
  */
 export async function rolloverPending(env, cfg, api = g, now = new Date(), { dryRun = false } = {}) {
-  const today = todayLima(now);
+  const today = todayIn(cfg.timezone, now);
   const list = cfg.taskListId ?? "@default";
   const main = cfg.accounts[0];
   const out = { today, dryRun, moved: [], events: [], vencidas: [], completadas: [], sinCambios: [], errores: [] };

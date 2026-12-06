@@ -17,12 +17,16 @@ export function addDays(v, n) {
 export const reminderDate = (deadline, daysBefore) => addDays(deadline, -Math.abs(daysBefore));
 export const taskDue = (v) => `${assertDate(v)}T00:00:00.000Z`;
 
-// Lima no usa horario de verano, así que siempre es UTC menos 5 horas.
-const LIMA_OFFSET_MS = -5 * 60 * 60 * 1000;
+export const DEFAULT_TIMEZONE = "America/Lima";
 
-export function todayLima(now = new Date()) {
-  return new Date(now.getTime() + LIMA_OFFSET_MS).toISOString().slice(0, 10);
+/** Fecha de hoy (AAAA-MM-DD) en la zona horaria indicada, por defecto la de Lima. */
+export function todayIn(timeZone = DEFAULT_TIMEZONE, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  const get = (t) => parts.find((p) => p.type === t).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
+
+export const todayLima = (now = new Date()) => todayIn(DEFAULT_TIMEZONE, now);
 
 /** 0 es domingo, 6 es sábado. */
 export function dayOfWeek(v) {
