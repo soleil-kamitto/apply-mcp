@@ -8,6 +8,10 @@ Servidor MCP que conecta **Google Calendar** y **Google Tasks** con Claude para 
 
 Le escribes a Claude "guarda esta oportunidad" con el enlace de una beca, una convocatoria o un hackathon. Claude lee la fecha límite y el servidor deja listo el evento en tu calendario y una tarea marcable en Google Tasks para cada persona. Cada semana, lo que sigue pendiente se mueve solo al próximo domingo. Todo funciona desde la app del celular y con tu computadora apagada.
 
+![Demostración de apply-mcp](docs/demo.gif)
+
+*Ejemplo ilustrativo con datos inventados.*
+
 Sirve para becas, convocatorias, hackathones, grants, residencias, postulaciones en equipo y entregas compartidas. También funciona con una sola persona.
 
 ## Por qué existe
