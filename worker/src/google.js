@@ -1,4 +1,5 @@
 import { addDays, assertDate, taskDue } from "./dates.js";
+import { parseDeadline } from "./notes.js";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const TASKS = "https://tasks.googleapis.com/tasks/v1";
@@ -62,8 +63,14 @@ async function api(env, account, method, url, body, tries = 4) {
 const q = (o) => new URLSearchParams(o).toString();
 
 export async function listTasks(env, account, list = "@default", showCompleted = false) {
-  const data = await api(env, account, "GET", `${TASKS}/lists/${encodeURIComponent(list)}/tasks?${q({ showCompleted, showHidden: showCompleted, maxResults: 100 })}`);
-  return (data.items ?? []).map((t) => ({ id: t.id, title: t.title, due: t.due?.slice(0, 10) ?? null, status: t.status, notes: t.notes ?? null }));
+  const out = [];
+  let pageToken;
+  do {
+    const data = await api(env, account, "GET", `${TASKS}/lists/${encodeURIComponent(list)}/tasks?${q({ showCompleted, showHidden: showCompleted, maxResults: 100, ...(pageToken ? { pageToken } : {}) })}`);
+    for (const t of data.items ?? []) out.push({ id: t.id, title: t.title, due: t.due?.slice(0, 10) ?? null, status: t.status, notes: t.notes ?? null });
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return out;
 }
 
 export async function findTask(env, account, title, date, list = "@default") {
@@ -97,4 +104,41 @@ export async function createAllDayEvent(env, { account, calendarId, title, date,
     summary: title, description, start: { date }, end: { date: addDays(date, 1) },
   });
   return { id: e.id, title: e.summary, date: e.start?.date };
+}
+
+/** Busca la tarea por título. Si trae la línea "Fecha límite real", esa fecha debe coincidir. */
+export async function findTaskByTitle(env, account, title, deadline, list = "@default") {
+  const all = await listTasks(env, account, list, true);
+  return all.find((t) => {
+    if (t.title !== title) return false;
+    const d = parseDeadline(t.notes);
+    return !d || d === deadline;
+  }) ?? null;
+}
+
+export async function updateTask(env, { account, id, date, notes, list = "@default" }) {
+  const body = {};
+  if (date) body.due = taskDue(date);
+  if (notes !== undefined) body.notes = notes;
+  const t = await api(env, account, "PATCH", `${TASKS}/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, body);
+  return { id: t.id, due: t.due?.slice(0, 10) ?? null };
+}
+
+/** Busca el evento de la oportunidad por título, sin importar en qué día esté ahora. */
+export async function findOpportunityEvent(env, account, calendarId, title, deadline, fromDate) {
+  const data = await api(env, account, "GET", `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${q({ q: title, timeMin: `${fromDate}T00:00:00Z`, timeMax: `${addDays(deadline, 2)}T00:00:00Z`, singleEvents: true, maxResults: 100 })}`);
+  const hit = (data.items ?? []).find((e) => {
+    if (e.summary !== title || !e.start?.date) return false;
+    const d = parseDeadline(e.description);
+    return !d || d === deadline;
+  });
+  return hit ? { id: hit.id, title: hit.summary, date: hit.start.date, description: hit.description ?? "" } : null;
+}
+
+export async function patchEvent(env, { account, calendarId, id, date, description }) {
+  const body = {};
+  if (date) { assertDate(date); body.start = { date }; body.end = { date: addDays(date, 1) }; }
+  if (description !== undefined) body.description = description;
+  const e = await api(env, account, "PATCH", `${CAL}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}`, body);
+  return { id: e.id, date: e.start?.date };
 }

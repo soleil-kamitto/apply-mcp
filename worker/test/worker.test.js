@@ -12,15 +12,18 @@ const env = {
   CONFIG: JSON.stringify({ applyCalendarId: "cal", taskListId: "@default", accounts: ["Alice", "Bob"], reminderDaysBefore: 1 }),
 };
 const cfg = JSON.parse(env.CONFIG);
+const NOW = new Date("2026-12-05T20:00:00Z"); // sábado 5 dic, 15:00 en Lima
 
 function fakeApi(over = {}) {
   const calls = [];
   return {
     calls,
     hasToken: (_e, a) => !(over.noToken ?? []).includes(a),
-    findAllDayEvent: async () => over.event ?? null,
+    findOpportunityEvent: async () => over.event ?? null,
+    patchEvent: async (_e, x) => { calls.push(["patchEvent", x]); return {}; },
+    updateTask: async (_e, x) => { calls.push(["updateTask", x]); return {}; },
     createAllDayEvent: async (_e, x) => { calls.push(["event", x]); return { id: "e1", title: x.title, date: x.date }; },
-    findTask: async (_e, a) => (over.found ?? []).includes(a) ? { id: "old" } : null,
+    findTaskByTitle: async (_e, a) => (over.found ?? []).includes(a) ? { id: "old", status: "needsAction", notes: "Fecha límite real: 2026-12-15", due: "2026-12-14" } : null,
     createTask: async (_e, x) => { if ((over.fail ?? []).includes(x.account)) throw new Error("boom"); calls.push(["task", x]); return { id: "t-" + x.account, title: x.title, due: x.date }; },
     listTasks: async () => [], completeTask: async () => ({}), deleteTask: async () => ({}),
   };
@@ -32,26 +35,26 @@ test("fechas: un día antes y due a medianoche UTC", () => {
   assert.equal(taskDue("2026-12-14"), "2026-12-14T00:00:00.000Z");
 });
 
-test("save: crea evento y una tarea por cuenta, un día antes", async () => {
+test("save: crea evento y una tarea por cuenta, el domingo si el cierre está lejos", async () => {
   const api = fakeApi();
-  const r = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, api);
-  assert.equal(r.event.date, "2026-12-14");
-  assert.deepEqual(r.tasks.map((t) => [t.account, t.status, t.due]), [["Alice", "creada", "2026-12-14"], ["Bob", "creada", "2026-12-14"]]);
+  const r = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, api, NOW);
+  assert.equal(r.event.date, "2026-12-06");
+  assert.deepEqual(r.tasks.map((t) => [t.account, t.status, t.due]), [["Alice", "creada", "2026-12-06"], ["Bob", "creada", "2026-12-06"]]);
   assert.equal(r.tasks[0].title, "Alice: ya postuló a X");
 });
 
 test("save: no duplica", async () => {
-  const api = fakeApi({ event: { id: "e0", title: "Deadline: X", date: "2026-12-14" }, found: ["Alice", "Bob"] });
-  const r = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, api);
+  const api = fakeApi({ event: { id: "e0", title: "Deadline: X", date: "2026-12-14", description: "Fecha límite real: 2026-12-15" }, found: ["Alice", "Bob"] });
+  const r = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, api, NOW);
   assert.equal(r.event.status, "ya existía");
   assert.ok(r.tasks.every((t) => t.status === "ya existía"));
   assert.equal(api.calls.length, 0);
 });
 
 test("save: falta autorizar a Bob y sigue con Alice; un error no frena a la otra", async () => {
-  const a = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, fakeApi({ noToken: ["Bob"] }));
+  const a = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, fakeApi({ noToken: ["Bob"] }), NOW);
   assert.equal(a.tasks[0].status, "creada"); assert.equal(a.tasks[1].status, "pendiente");
-  const b = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, fakeApi({ fail: ["Alice"] }));
+  const b = await saveOpportunity(env, cfg, { name: "X", deadline: "2026-12-15" }, fakeApi({ fail: ["Alice"] }), NOW);
   assert.equal(b.tasks[0].status, "error"); assert.equal(b.tasks[1].status, "creada");
 });
 

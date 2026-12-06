@@ -1,6 +1,7 @@
 import { assertDate } from "./dates.js";
 import * as g from "./google.js";
 import { saveOpportunity } from "./opportunity.js";
+import { rolloverPending } from "./rollover.js";
 
 const PROTOCOL = "2025-03-26";
 const str = (description) => ({ type: "string", description });
@@ -9,8 +10,13 @@ const acct = str("Cuenta: Alice o Bob (por defecto la primera).");
 const TOOLS = [
   {
     name: "save_opportunity",
-    description: "Guarda una oportunidad: crea el evento en APPLY un día antes de la fecha límite real y una tarea de todo el día para cada persona (Alice y Bob). No duplica.",
-    inputSchema: { type: "object", required: ["name", "deadline"], properties: { name: str("Nombre corto de la oportunidad"), deadline: str("Fecha límite real, YYYY-MM-DD"), url: str("Enlace"), details: str("Notas") } },
+    description: "Guarda una oportunidad: crea el evento en APPLY y una tarea de todo el día para cada persona (Alice y Bob). La fecha es el menor entre el domingo más próximo y un día antes del cierre, nunca antes de hoy (hora de Lima). Guarda la línea Fecha límite real. No duplica.",
+    inputSchema: { type: "object", required: ["name", "deadline"], properties: { name: str("Nombre corto de la oportunidad"), deadline: str("Fecha límite real, YYYY-MM-DD"), url: str("Enlace"), details: str("Notas completas, van en las tareas"), requirements: str("Requisitos en pocas líneas, para el evento"), deliverables: str("Qué presentar en pocas líneas, para el evento") } },
+  },
+  {
+    name: "rollover_pending",
+    description: "Mueve al próximo domingo (o un día antes del cierre si cae antes) las tareas pendientes que ya llegaron a su fecha, y mueve el evento en APPLY. No toca las vencidas ni las completadas. Pensada para correr cada domingo a las 11 p. m. hora de Lima.",
+    inputSchema: { type: "object", properties: { dry_run: { type: "boolean", description: "Solo muestra lo que movería, sin cambiar nada" } } },
   },
   { name: "list_tasks", description: "Lista las tareas de una cuenta.", inputSchema: { type: "object", properties: { account: acct, show_completed: { type: "boolean" } } } },
   { name: "create_task", description: "Crea una tarea de todo el día en la lista de una cuenta.", inputSchema: { type: "object", required: ["title", "date"], properties: { account: acct, title: str("Título"), date: str("YYYY-MM-DD"), notes: str("Notas") } } },
@@ -25,13 +31,14 @@ export function getConfig(env) {
   return cfg;
 }
 
-export async function callTool(env, name, a = {}, api = g) {
+export async function callTool(env, name, a = {}, api = g, now = new Date()) {
   const cfg = getConfig(env);
   const account = a.account ?? cfg.accounts[0];
   if (!cfg.accounts.includes(account)) throw new Error(`Cuenta desconocida "${account}". Usa: ${cfg.accounts.join(", ")}.`);
   const list = cfg.taskListId ?? "@default";
   switch (name) {
-    case "save_opportunity": return saveOpportunity(env, cfg, a, api);
+    case "save_opportunity": return saveOpportunity(env, cfg, a, api, now);
+    case "rollover_pending": return rolloverPending(env, cfg, api, now, { dryRun: Boolean(a.dry_run) });
     case "list_tasks": return api.listTasks(env, account, list, Boolean(a.show_completed));
     case "create_task": return api.createTask(env, { account, title: a.title, date: assertDate(a.date), notes: a.notes, list });
     case "complete_task": return api.completeTask(env, account, a.task_id, list);
@@ -48,7 +55,7 @@ export async function rpc(env, msg, api = g) {
   const fail = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
   switch (method) {
     case "initialize":
-      return ok({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "apply-mcp", version: "0.1.0" } });
+      return ok({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "apply-mcp", version: "0.2.0" } });
     case "ping": return ok({});
     case "tools/list": return ok({ tools: TOOLS });
     case "tools/call":

@@ -1,24 +1,35 @@
-import { assertDate, reminderDate } from "./dates.js";
+import { addDays, assertDate, scheduleDate, todayLima } from "./dates.js";
+import { eventDescription, parseDeadline, taskNotes } from "./notes.js";
 import * as g from "./google.js";
 
-/** Evento en APPLY un día antes del plazo + una tarea por cuenta. No duplica. */
-export async function saveOpportunity(env, cfg, input, api = g) {
+const RECENT_DAYS = 60;
+
+/**
+ * Evento en APPLY y una tarea por cuenta. La fecha es el menor entre el domingo más próximo y un día antes
+ * del cierre, nunca antes de hoy. No duplica, aunque se llame otro día.
+ */
+export async function saveOpportunity(env, cfg, input, api = g, now = new Date()) {
   assertDate(input.deadline);
-  const day = reminderDate(input.deadline, cfg.reminderDaysBefore ?? 1);
+  const today = todayLima(now);
+  const day = scheduleDate(input.deadline, today);
+  const list = cfg.taskListId ?? "@default";
   const accounts = cfg.accounts;
   const main = accounts[0];
-  const out = { reminderDate: day, realDeadline: input.deadline };
+  const out = { today, scheduledDate: day, realDeadline: input.deadline };
+  if (input.deadline < today) out.warning = "La fecha límite real ya pasó. Se usó la fecha de hoy.";
 
   const eventTitle = `Deadline: ${input.name}`;
-  const existing = await api.findAllDayEvent(env, main, cfg.applyCalendarId, eventTitle, day);
+  const description = eventDescription(input);
+  const existing = await api.findOpportunityEvent(env, main, cfg.applyCalendarId, eventTitle, input.deadline, addDays(today, -RECENT_DAYS));
   if (existing) {
-    out.event = { ...existing, status: "ya existía" };
+    if (!parseDeadline(existing.description)) await api.patchEvent(env, { account: main, calendarId: cfg.applyCalendarId, id: existing.id, description });
+    out.event = { id: existing.id, title: existing.title, date: existing.date, status: "ya existía" };
   } else {
-    const description = [`Recordatorio ${cfg.reminderDaysBefore ?? 1} día antes de la fecha límite real, que es el ${input.deadline}.`, input.details, input.url].filter(Boolean).join("\n");
     const created = await api.createAllDayEvent(env, { account: main, calendarId: cfg.applyCalendarId, title: eventTitle, date: day, description });
     out.event = { ...created, status: "creado" };
   }
 
+  const notes = taskNotes(input);
   out.tasks = [];
   for (const acc of accounts) {
     const title = `${acc}: ya postuló a ${input.name}`;
@@ -27,9 +38,13 @@ export async function saveOpportunity(env, cfg, input, api = g) {
       continue;
     }
     try {
-      const found = await api.findTask(env, acc, title, day, cfg.taskListId ?? "@default");
-      if (found) { out.tasks.push({ account: acc, id: found.id, title, status: "ya existía" }); continue; }
-      const created = await api.createTask(env, { account: acc, title, date: day, notes: input.url, list: cfg.taskListId ?? "@default" });
+      const found = await api.findTaskByTitle(env, acc, title, input.deadline, list);
+      if (found) {
+        if (found.status !== "completed" && !parseDeadline(found.notes)) await api.updateTask(env, { account: acc, id: found.id, notes, list });
+        out.tasks.push({ account: acc, id: found.id, title, due: found.due, status: "ya existía" });
+        continue;
+      }
+      const created = await api.createTask(env, { account: acc, title, date: day, notes, list });
       out.tasks.push({ account: acc, ...created, status: "creada" });
     } catch (e) {
       out.tasks.push({ account: acc, status: "error", message: String(e?.message ?? e) });

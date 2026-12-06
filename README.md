@@ -4,15 +4,39 @@ Un servidor MCP para conectar Google Calendar y Google Tasks con Claude.
 
 Le pasas el enlace de una oportunidad, por ejemplo una beca, una convocatoria o un hackathon, y Claude la guarda por ti. Crea un evento de todo el día en un calendario compartido un día antes de la fecha límite real, y crea una tarea marcable para cada persona en su propia lista de Google Tasks. Así cada quien puede completar su parte desde su celular, sin instalar otra aplicación.
 
+## Cómo agregarlo a tu Claude en resumen
+
+Si quieres que Claude guarde tus oportunidades en tu propio Google Calendar y Google Tasks, sigue estos pasos. Primero clona este repositorio y crea tu app de Google Cloud. Después autoriza tu cuenta de Google desde la carpeta `local`. Luego publica la carpeta `worker` en tu cuenta gratuita de Cloudflare. Al final agrega la dirección que te da el servidor como conector personalizado en Claude. Cada paso está explicado con más detalle abajo, y todo es gratis.
+
 ## Por qué existe
 
 El conector oficial de Google Calendar solo maneja eventos, y las tareas de Google Tasks son privadas de cada cuenta. Si dos personas postulan juntas, nadie ve las tareas del otro. Este proyecto resuelve eso haciendo que cada persona autorice su propia cuenta de Google, y que el servidor cree la tarea correcta en la cuenta correcta.
 
 ## Qué hace
 
-Cuando llamas a `save_opportunity` con un nombre y una fecha límite, el servidor crea el evento "Deadline: nombre" un día antes de la fecha real, y luego crea una tarea de todo el día para cada cuenta con el título "Nombre: ya postuló a oportunidad". Si lo vuelves a llamar con la misma oportunidad no duplica nada, y si una cuenta falla o aún no está autorizada, sigue con las demás y te avisa cuál faltó.
+Cuando llamas a `save_opportunity` con un nombre y una fecha límite, el servidor crea el evento "Deadline: nombre" en el calendario compartido y una tarea de todo el día para cada cuenta, con el título "Nombre: ya postuló a oportunidad". Si lo vuelves a llamar con la misma oportunidad no duplica nada, aunque lo hagas otro día. Si una cuenta falla o aún no está autorizada, sigue con las demás y te avisa cuál faltó.
 
-También incluye herramientas sueltas para listar, crear, completar y borrar tareas, y para crear eventos de todo el día.
+También incluye herramientas sueltas para listar, crear, completar y borrar tareas, para crear eventos de todo el día y para mover las tareas pendientes de una semana a otra.
+
+## Qué fecha le pone a cada tarea
+
+La fecha se calcula con la hora de Lima. Sea D la fecha límite real y S el domingo más próximo, que es hoy si hoy es domingo. El evento y las tareas van en el menor entre S y el día anterior a D. Si ese resultado queda antes de hoy, por ejemplo porque el cierre es hoy o mañana, se usa hoy. Nunca se usa una fecha pasada.
+
+Por ejemplo, si hoy es sábado 5 de diciembre de 2026 y el cierre es el 20 de enero de 2027, todo va el domingo 6 de diciembre. Si el cierre es hoy, va hoy. Si hoy es lunes y el cierre es el jueves, va el miércoles.
+
+## Qué se guarda en las notas
+
+Cada tarea y cada evento llevan siempre una línea con el formato `Fecha límite real: AAAA-MM-DD` y el enlace de la oportunidad. Esa línea sirve para que `rollover_pending` sepa cuándo dejar de mover las tareas.
+
+La descripción del evento es corta y tiene la fecha real, el enlace, una sección REQUISITOS y una sección QUÉ PRESENTAR, cada una en pocas líneas. Para llenarlas, `save_opportunity` recibe los parámetros opcionales `requirements` y `deliverables`. El parámetro `details` sigue existiendo y se guarda completo en las notas de las tareas, así el evento no se llena de texto.
+
+## Mover lo pendiente cada domingo
+
+La herramienta `rollover_pending` revisa las tareas incompletas de todas las cuentas que ya llegaron a su fecha y que tienen la línea de fecha límite real. Para cada oportunidad hace lo siguiente.
+
+Si la fecha límite real ya pasó, no mueve nada y la reporta como vencida. Si no, calcula la nueva fecha con la misma regla de arriba, pero tomando siempre el domingo siguiente, y actualiza las mismas tareas sin crear otras. También mueve el evento del calendario mientras al menos una de las tareas siga pendiente. Si todas están completas, no toca nada y las lista como completadas. Al final devuelve un resumen de lo movido, lo vencido y lo completado. Con `dry_run` solo muestra lo que movería.
+
+Está pensada para que una tarea programada la llame cada domingo a las 11 p. m. hora de Lima.
 
 ## Dos formas de usarlo
 

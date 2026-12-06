@@ -16,3 +16,34 @@ export function addDays(v, n) {
 
 export const reminderDate = (deadline, daysBefore) => addDays(deadline, -Math.abs(daysBefore));
 export const taskDue = (v) => `${assertDate(v)}T00:00:00.000Z`;
+
+// Lima no usa horario de verano, así que siempre es UTC menos 5 horas.
+const LIMA_OFFSET_MS = -5 * 60 * 60 * 1000;
+
+export function todayLima(now = new Date()) {
+  return new Date(now.getTime() + LIMA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** 0 es domingo, 6 es sábado. */
+export function dayOfWeek(v) {
+  return new Date(`${assertDate(v)}T00:00:00.000Z`).getUTCDay();
+}
+
+/** El domingo más próximo, y si hoy es domingo, hoy. */
+export const sundayOnOrAfter = (today) => addDays(today, (7 - dayOfWeek(today)) % 7);
+
+/** El domingo siguiente, siempre después de hoy. */
+export const nextSundayAfter = (today) => addDays(today, 7 - dayOfWeek(today));
+
+/**
+ * Fecha del evento y de las tareas: el menor entre el domingo S y un día antes del cierre.
+ * Nunca devuelve una fecha anterior a hoy. Con strictNext, S es el domingo siguiente aunque hoy sea domingo.
+ */
+export function scheduleDate(deadline, today, { strictNext = false } = {}) {
+  assertDate(deadline);
+  assertDate(today);
+  const sunday = strictNext ? nextSundayAfter(today) : sundayOnOrAfter(today);
+  const before = addDays(deadline, -1);
+  const pick = sunday < before ? sunday : before;
+  return pick < today ? today : pick;
+}
