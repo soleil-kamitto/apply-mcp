@@ -10,12 +10,12 @@ const acct = str("Cuenta: Alice o Bob (por defecto la primera).");
 const TOOLS = [
   {
     name: "save_opportunity",
-    description: "Guarda una oportunidad: crea el evento en APPLY y una tarea de todo el día para cada persona (Alice y Bob). La fecha es el menor entre el domingo más próximo y un día antes del cierre, nunca antes de hoy (hora de Lima). Guarda la línea Fecha límite real. No duplica.",
+    description: "Guarda una oportunidad: crea el evento en APPLY y una tarea de todo el día para cada persona (Alice y Bob). La fecha es el menor entre el domingo más próximo y un día antes del cierre, nunca antes de hoy (hora de Lima). Si ese domingo ya tiene 4 oportunidades, se reparte hacia atrás por la semana (sábado, viernes, jueves...), sin pasar del cierre. Guarda la línea Fecha límite real. No duplica.",
     inputSchema: { type: "object", required: ["name", "deadline"], properties: { name: str("Nombre corto de la oportunidad"), deadline: str("Fecha límite real, YYYY-MM-DD"), url: str("Enlace"), details: str("Notas completas, van en las tareas"), requirements: str("Requisitos en pocas líneas, para el evento"), deliverables: str("Qué presentar en pocas líneas, para el evento") } },
   },
   {
     name: "rollover_pending",
-    description: "Mueve al próximo domingo (o un día antes del cierre si cae antes) las tareas pendientes que ya llegaron a su fecha, y mueve el evento en APPLY. No toca las vencidas ni las completadas. Pensada para correr cada domingo a las 11 p. m. hora de Lima.",
+    description: "Mueve al próximo domingo (o un día antes del cierre si cae antes) las tareas pendientes que ya llegaron a su fecha, y mueve el evento en APPLY. Si ese domingo ya tiene 4, reparte hacia atrás por la semana. No toca las vencidas ni las completadas. Pensada para correr cada domingo a las 11 p. m. hora de Lima.",
     inputSchema: { type: "object", properties: { dry_run: { type: "boolean", description: "Solo muestra lo que movería, sin cambiar nada" } } },
   },
   { name: "list_tasks", description: "Lista las tareas de una cuenta.", inputSchema: { type: "object", properties: { account: acct, show_completed: { type: "boolean" } } } },

@@ -51,3 +51,38 @@ export function scheduleDate(deadline, today, { strictNext = false } = {}) {
   const pick = sunday < before ? sunday : before;
   return pick < today ? today : pick;
 }
+
+/** Máximo de oportunidades que se suman al mismo domingo antes de repartir hacia atrás. */
+export const MAX_PER_SUNDAY = 4;
+
+/** El domingo S que usa la regla: el más próximo, o el siguiente si strictNext. */
+export const targetSunday = (today, { strictNext = false } = {}) => (strictNext ? nextSundayAfter(today) : sundayOnOrAfter(today));
+
+/**
+ * Igual que scheduleDate, pero sin saturar el domingo. `load` es un objeto { "AAAA-MM-DD": cantidad } con lo que
+ * ya hay en el calendario de oportunidades.
+ *
+ * - Si el cierre cae antes del domingo S, no cambia nada: va un día antes del cierre (nunca antes de hoy).
+ * - Si el domingo tiene menos de MAX_PER_SUNDAY, va el domingo.
+ * - Si el domingo ya está lleno, se reparte hacia atrás por los días de esa misma semana: sábado, viernes, jueves,
+ *   miércoles, martes y lunes. Se elige el día con menos carga, y si empatan, el más cercano al domingo.
+ *   Así, en una semana vacía las oportunidades extra entran un día cada una, del sábado hacia el lunes, y luego
+ *   se vuelve a empezar por el sábado.
+ * - Nunca se usa un día anterior a hoy ni uno posterior a un día antes del cierre.
+ */
+export function scheduleDateBalanced(deadline, today, load = {}, { strictNext = false, maxPerSunday = MAX_PER_SUNDAY } = {}) {
+  assertDate(deadline);
+  assertDate(today);
+  const sunday = targetSunday(today, { strictNext });
+  const before = addDays(deadline, -1);
+  if (before < sunday) return before < today ? today : before;
+  const count = (d) => load[d] ?? 0;
+  if (count(sunday) < maxPerSunday) return sunday;
+  let best = null;
+  for (let i = 1; i <= 6; i++) {
+    const d = addDays(sunday, -i);
+    if (d < today || d > before) continue;
+    if (best === null || count(d) < count(best)) best = d;
+  }
+  return best ?? sunday;
+}

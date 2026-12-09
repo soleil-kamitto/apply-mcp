@@ -20,6 +20,7 @@ function fakeApi(over = {}) {
     calls,
     hasToken: (_e, a) => !(over.noToken ?? []).includes(a),
     findOpportunityEvent: async () => over.event ?? null,
+    eventLoadByDate: async () => over.load ?? {},
     patchEvent: async (_e, x) => { calls.push(["patchEvent", x]); return {}; },
     updateTask: async (_e, x) => { calls.push(["updateTask", x]); return {}; },
     createAllDayEvent: async (_e, x) => { calls.push(["event", x]); return { id: "e1", title: x.title, date: x.date }; },
@@ -83,4 +84,11 @@ test("http: ruta secreta, método y cuerpo", async () => {
   assert.equal((await post("/mcp/" + SECRET, { jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   assert.equal((await worker.fetch(new Request("https://w.dev/mcp/" + SECRET, { method: "POST", body: "{" }), env)).status, 400);
   assert.equal((await worker.fetch(new Request("https://w.dev/mcp/corto", { method: "POST", body: "{}" }), { ...env, URL_SECRET: "corto" })).status, 404);
+});
+
+test("save: si el domingo ya tiene 4, va al sábado", async () => {
+  const api = fakeApi({ load: { "2026-12-06": 4 } });
+  const r = await saveOpportunity(env, cfg, { name: "X", deadline: "2027-01-20" }, api, NOW); // sábado 5 dic
+  assert.equal(r.scheduledDate, "2026-12-05"); // la semana empieza hoy: el único día disponible antes del domingo es hoy
+  assert.equal(r.event.date, "2026-12-05");
 });

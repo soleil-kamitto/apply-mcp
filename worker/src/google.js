@@ -142,3 +142,22 @@ export async function patchEvent(env, { account, calendarId, id, date, descripti
   const e = await api(env, account, "PATCH", `${CAL}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(id)}`, body);
   return { id: e.id, date: e.start?.date };
 }
+
+/**
+ * Cuenta cuántos eventos hay por día en un calendario entre dos fechas (ambas incluidas).
+ * Sirve para no saturar un mismo día. Devuelve { "AAAA-MM-DD": cantidad }.
+ */
+export async function eventLoadByDate(env, account, calendarId, fromDate, toDate) {
+  const load = {};
+  let pageToken;
+  do {
+    const data = await api(env, account, "GET", `${CAL}/calendars/${encodeURIComponent(calendarId)}/events?${q({ timeMin: `${fromDate}T00:00:00Z`, timeMax: `${addDays(toDate, 1)}T00:00:00Z`, singleEvents: true, maxResults: 250, ...(pageToken ? { pageToken } : {}) })}`);
+    for (const e of data.items ?? []) {
+      if (e.status === "cancelled") continue;
+      const day = e.start?.date ?? e.start?.dateTime?.slice(0, 10);
+      if (day) load[day] = (load[day] ?? 0) + 1;
+    }
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return load;
+}

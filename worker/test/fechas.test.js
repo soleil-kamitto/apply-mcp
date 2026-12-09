@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scheduleDate, todayLima, todayIn } from "../src/dates.js";
+import { scheduleDate, scheduleDateBalanced, todayLima, todayIn } from "../src/dates.js";
 import { parseDeadline } from "../src/notes.js";
 import { saveOpportunity } from "../src/opportunity.js";
 import { rolloverPending } from "../src/rollover.js";
@@ -44,6 +44,11 @@ function memoryApi(seed = {}) {
     updateTask: async (_e, x) => { const t = st.tasks[x.account].find((k) => k.id === x.id); if (x.date) t.due = x.date; if (x.notes !== undefined) t.notes = x.notes; st.log.push("updateTask"); return t; },
     findOpportunityEvent: async (_e, _a, _c, title) => st.events.find((e) => e.title === title) ?? null,
     createAllDayEvent: async (_e, x) => { const e = { id: `e${++st.n}`, title: x.title, date: x.date, description: x.description }; st.events.push(e); st.log.push("createEvent"); return e; },
+    eventLoadByDate: async (_e, _a, _c, from, to) => {
+      const load = {};
+      for (const e of st.events) if (e.date >= from && e.date <= to) load[e.date] = (load[e.date] ?? 0) + 1;
+      return load;
+    },
     patchEvent: async (_e, x) => { const e = st.events.find((k) => k.id === x.id); if (x.date) e.date = x.date; if (x.description !== undefined) e.description = x.description; st.log.push("patchEvent"); return e; },
   };
 }
@@ -168,4 +173,62 @@ test("zona horaria configurable: el mismo instante cae en otro día según la zo
   assert.equal(todayIn("America/Lima", instante), "2026-12-06");
   assert.equal(todayIn("Europe/Madrid", instante), "2026-12-07");
   assert.equal(todayIn(undefined, instante), "2026-12-06");
+});
+
+// Semana del 7 al 13 dic 2026: lunes 7, martes 8, miércoles 9, jueves 10, viernes 11, sábado 12, domingo 13
+test("balance: con menos de 4 en el domingo, va el domingo", () => {
+  assert.equal(scheduleDateBalanced("2027-02-01", "2026-12-07", { "2026-12-13": 3 }), "2026-12-13");
+});
+test("balance: domingo lleno, reparte hacia atrás sábado, viernes, jueves... y luego vuelve al sábado", () => {
+  const load = { "2026-12-13": 4 };
+  const orden = [];
+  for (let i = 0; i < 8; i++) {
+    const d = scheduleDateBalanced("2027-02-01", "2026-12-07", load);
+    orden.push(d);
+    load[d] = (load[d] ?? 0) + 1;
+  }
+  assert.deepEqual(orden, ["2026-12-12", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-12", "2026-12-11"]);
+});
+test("balance: nunca usa un día anterior a hoy", () => {
+  const load = { "2026-12-13": 4 };
+  const orden = [];
+  for (let i = 0; i < 5; i++) {
+    const d = scheduleDateBalanced("2027-02-01", "2026-12-09", load); // miércoles
+    orden.push(d);
+    load[d] = (load[d] ?? 0) + 1;
+  }
+  assert.deepEqual(orden, ["2026-12-12", "2026-12-11", "2026-12-10", "2026-12-09", "2026-12-12"]);
+});
+test("balance: respeta el cierre, un día antes como máximo", () => {
+  const load = { "2026-12-13": 4, "2026-12-12": 1 };
+  assert.equal(scheduleDateBalanced("2026-12-12", "2026-12-07", load), "2026-12-11"); // cae antes del domingo, como siempre
+  assert.equal(scheduleDateBalanced("2026-12-14", "2026-12-07", load), "2026-12-11"); // cierra el lunes: domingo lleno, sábado ya tiene 1
+  assert.equal(scheduleDateBalanced("2026-12-12", "2026-12-12", { "2026-12-12": 9 }), "2026-12-12"); // cierra hoy: va hoy
+});
+test("balance: si el domingo está lleno y no hay otro día, se queda en el domingo", () => {
+  assert.equal(scheduleDateBalanced("2027-02-01", "2026-12-13", { "2026-12-13": 4 }), "2026-12-13");
+});
+test("balance: con strictNext usa el domingo siguiente", () => {
+  assert.equal(scheduleDateBalanced("2027-02-01", "2026-12-13", { "2026-12-20": 4 }, { strictNext: true }), "2026-12-19");
+});
+
+test("save: la quinta oportunidad de la misma semana va al sábado", async () => {
+  const api = memoryApi();
+  const fechas = [];
+  for (const n of ["A", "B", "C", "D", "E", "F"]) {
+    const r = await saveOpportunity(env, cfg, { name: n, deadline: "2027-02-01" }, api, at("2026-12-07")); // lunes
+    fechas.push(r.scheduledDate);
+  }
+  assert.deepEqual(fechas, ["2026-12-13", "2026-12-13", "2026-12-13", "2026-12-13", "2026-12-12", "2026-12-11"]);
+  assert.equal(api.st.tasks.Alice[4].due, "2026-12-12");
+});
+
+test("rollover: reparte hacia atrás si el próximo domingo ya está lleno", async () => {
+  const api = memoryApi();
+  for (const n of ["A", "B", "C", "D", "E"]) await saveOpportunity(env, cfg, { name: n, deadline: "2027-02-01" }, api, at("2026-12-05")); // sáb: A..E al 6
+  api.st.events.forEach((e, i) => { e.date = i < 4 ? "2026-12-13" : "2026-12-06"; });
+  for (const a of ["Alice", "Bob"]) api.st.tasks[a].forEach((t, i) => { t.due = i < 4 ? "2026-12-13" : "2026-12-06"; });
+  const r = await rolloverPending(env, cfg, api, new Date("2026-12-07T04:30:00Z")); // domingo 6, 11:30 p. m.
+  assert.deepEqual(r.moved.map((m) => [m.account, m.to]), [["Alice", "2026-12-12"], ["Bob", "2026-12-12"]]);
+  assert.equal(api.st.events[4].date, "2026-12-12");
 });

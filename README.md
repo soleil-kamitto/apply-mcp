@@ -41,12 +41,16 @@ Cloudflare Worker  ----->  Google Calendar (calendario compartido)
 
 La fecha se calcula con la zona horaria que configures, y por defecto es la de Lima. Sea D la fecha límite real y S el domingo más próximo, que es hoy si hoy es domingo. El evento y las tareas van en el menor entre S y el día anterior a D. Si el resultado queda antes de hoy, por ejemplo porque el cierre es hoy o mañana, se usa hoy. Nunca se usa una fecha pasada.
 
+Para no saturar el domingo, cada domingo recibe como máximo 4 oportunidades. Cuando el domingo S ya tiene 4 eventos en el calendario APPLY, la siguiente se reparte hacia atrás por los días de esa misma semana: sábado, viernes, jueves, miércoles, martes y lunes. Se elige el día con menos eventos, y si empatan, el más cercano al domingo. Así, en una semana vacía las extras entran de a una por día desde el sábado hacia el lunes, y luego se vuelve a empezar por el sábado. Esta regla respeta siempre el cierre, porque nunca pasa del día anterior a D, y tampoco usa días que ya pasaron. Lo mismo vale para `rollover_pending` cuando mueve lo pendiente al domingo siguiente.
+
 | Hoy | Cierre real | Fecha que se usa |
 | --- | --- | --- |
 | sábado 5 dic 2026 | 20 ene 2027 | domingo 6 dic |
 | sábado 5 dic 2026 | 5 dic 2026 (hoy) | sábado 5 dic |
 | sábado 5 dic 2026 | 6 dic 2026 (mañana) | sábado 5 dic |
 | lunes 7 dic 2026 | jueves 10 dic | miércoles 9 dic |
+| lunes 7 dic 2026 | 1 feb 2027, con 4 oportunidades ya en el domingo 13 | sábado 12 dic |
+| lunes 7 dic 2026 | 1 feb 2027, con 4 en el domingo 13 y 1 en el sábado 12 | viernes 11 dic |
 
 Cada tarea y cada evento guardan una línea `Fecha límite real: AAAA-MM-DD` junto con el enlace de la oportunidad. Con esa línea, `rollover_pending` sabe cuándo dejar de mover las tareas.
 
@@ -96,8 +100,8 @@ Con `dry_run` en `true` devuelve lo mismo pero sin cambiar nada, para que lo pru
 
 | Herramienta | Qué hace |
 | --- | --- |
-| `save_opportunity` | Crea el evento y una tarea por persona. No duplica si la llamas dos veces. |
-| `rollover_pending` | Mueve al próximo domingo las tareas pendientes que ya llegaron a su fecha. Reporta las vencidas y las completadas. Con `dry_run` solo muestra lo que movería. |
+| `save_opportunity` | Crea el evento y una tarea por persona, con un máximo de 4 por domingo y el resto repartido hacia atrás por la semana. No duplica si la llamas dos veces. |
+| `rollover_pending` | Mueve al próximo domingo (o al día de esa semana que toque si el domingo ya tiene 4) las tareas pendientes que ya llegaron a su fecha. Reporta las vencidas y las completadas. Con `dry_run` solo muestra lo que movería. |
 | `list_tasks` | Lista las tareas de una cuenta. |
 | `create_task` | Crea una tarea de todo el día. |
 | `complete_task` | Marca una tarea como completada. |

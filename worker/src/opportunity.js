@@ -1,4 +1,4 @@
-import { addDays, assertDate, scheduleDate, todayIn } from "./dates.js";
+import { addDays, assertDate, scheduleDateBalanced, targetSunday, todayIn } from "./dates.js";
 import { eventDescription, parseDeadline, taskNotes } from "./notes.js";
 import * as g from "./google.js";
 
@@ -6,15 +6,17 @@ const RECENT_DAYS = 60;
 
 /**
  * Evento en APPLY y una tarea por cuenta. La fecha es el menor entre el domingo más próximo y un día antes
- * del cierre, nunca antes de hoy. No duplica, aunque se llame otro día.
+ * del cierre, nunca antes de hoy. Si el domingo ya tiene 4 oportunidades, se reparte hacia atrás (sábado, viernes,
+ * jueves...) por los días de esa semana. No duplica, aunque se llame otro día.
  */
 export async function saveOpportunity(env, cfg, input, api = g, now = new Date()) {
   assertDate(input.deadline);
   const today = todayIn(cfg.timezone, now);
-  const day = scheduleDate(input.deadline, today);
   const list = cfg.taskListId ?? "@default";
   const accounts = cfg.accounts;
   const main = accounts[0];
+  const load = await api.eventLoadByDate(env, main, cfg.applyCalendarId, today, targetSunday(today));
+  const day = scheduleDateBalanced(input.deadline, today, load);
   const out = { today, scheduledDate: day, realDeadline: input.deadline };
   if (input.deadline < today) out.warning = "La fecha límite real ya pasó. Se usó la fecha de hoy.";
 
